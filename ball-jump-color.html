@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小球跳跃染色彩</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(function() {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  const W = 800;
+  const H = 600;
+  canvas.width = W;
+  canvas.height = H;
+
+  /* ---------- 可调参数 ---------- */
+  const PLATFORM_Y   = 480;       // 板子Y坐标（固定）
+  const PLATFORM_W   = 120;       // 板子宽度
+  const PLATFORM_H   = 22;        // 板子高度
+  const BALL_R       = 16;        // 小球半径
+  const GRAVITY      = 1600;      // 重力加速度 (px/s²)
+  const BOUNCE_VY    = -800;      // 弹起初速度 (px/s)，周期约1秒
+  const MOUSE_SENSITIVITY = 5;    // 鼠标灵敏度（越大跟随越快）
+
+  /* ---------- 颜色池 ---------- */
+  const COLORS = [
+    '#000000',   // 黑（小球初始色）
+    '#FF4444',   // 红
+    '#FFD700',   // 黄
+    '#4488FF',   // 蓝
+    '#44DD44',   // 绿
+    '#CC44FF'    // 紫
+  ];
+
+  /* ---------- 游戏状态 ---------- */
+  let score, ball, platforms, gameOver, mouseX;
+  let lastTime = 0;
+
+  /* ---------- 初始化 ---------- */
+  function init() {
+    score = 0;
+    ball = {
+      x: W / 2,
+      y: PLATFORM_Y - BALL_R,
+      vy: BOUNCE_VY,
+      color: COLORS[0]   // 黑色
+    };
+    mouseX = ball.x;
+    gameOver = false;
+    generatePlatforms();
+  }
+
+  /* ---------- 生成板子：保证至少一个与小球同色 ---------- */
+  function generatePlatforms() {
+    const gap = (W - 3 * PLATFORM_W) / 4;   // 四等分间隙
+    platforms = [];
+    const matchIdx = Math.floor(Math.random() * 3);
+
+    for (let i = 0; i < 3; i++) {
+      platforms.push({
+        x: gap + i * (PLATFORM_W + gap),
+        y: PLATFORM_Y,
+        w: PLATFORM_W,
+        h: PLATFORM_H,
+        color: i === matchIdx ? ball.color : randomColor()
+      });
+    }
+  }
+
+  function randomColor() {
+    return COLORS[Math.floor(Math.random() * COLORS.length)];
+  }
+
+  /* ---------- 每帧更新 ---------- */
+  function update(dt) {
+    if (gameOver) return;
+
+    // 鼠标横向控制
+    ball.x += (mouseX - ball.x) * Math.min(1, MOUSE_SENSITIVITY * dt);
+    ball.x = Math.max(BALL_R, Math.min(W - BALL_R, ball.x));
+
+    // 重力 + 位移
+    ball.vy += GRAVITY * dt;
+    ball.y += ball.vy * dt;
+
+    // 检测落地（仅下落时）
+    if (ball.vy > 0 && ball.y + BALL_R >= PLATFORM_Y) {
+      let landed = false;
+
+      for (const p of platforms) {
+        if (ball.x + BALL_R >= p.x && ball.x - BALL_R <= p.x + p.w) {
+          landed = true;
+          if (p.color === ball.color) {
+            // 匹配成功
+            score++;
+            ball.color = p.color;
+            ball.y = PLATFORM_Y - BALL_R;
+            ball.vy = BOUNCE_VY;
+            generatePlatforms();
+          } else {
+            // 颜色不匹配
+            gameOver = true;
+          }
+          break;
+        }
+      }
+
+      if (!landed) {
+        // 没碰到任何板子
+        gameOver = true;
+      }
+    }
+
+    // 掉出屏幕
+    if (ball.y - BALL_R > H) {
+      gameOver = true;
+    }
+  }
+
+  /* ---------- 渲染 ---------- */
+  function draw() {
+    // 黑色背景
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    // 板子
+    for (const p of platforms) {
+      // 板子主体
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 5);
+      ctx.fill();
+      // 边框
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 5);
+      ctx.stroke();
+    }
+
+    // 小球阴影（当小球为黑色时更明显）
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y + 3, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 小球主体
+    ctx.fillStyle = ball.color;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 小球边框（黑色小球加白色边框以便可见）
+    ctx.strokeStyle = ball.color === '#000000' ? '#fff' : 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = ball.color === '#000000' ? 2.5 : 1;
+    ctx.stroke();
+
+    // 高光
+    const grad = ctx.createRadialGradient(
+      ball.x - BALL_R * 0.3, ball.y - BALL_R * 0.35, BALL_R * 0.1,
+      ball.x, ball.y, BALL_R
+    );
+    grad.addColorStop(0, 'rgba(255,255,255,0.35)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 分数
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 28px "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('分数: ' + score, W / 2, 25);
+
+    // -------------------- Game Over 遮罩 --------------------
+    if (gameOver) {
+      ctx.fillStyle = 'rgba(0,0,0,0.78)';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = '#FF5555';
+      ctx.font = 'bold 54px "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+      ctx.fillText('Game Over', W / 2, H / 2 - 50);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = '22px "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+      ctx.fillText('点击屏幕或按空格键重新开始', W / 2, H / 2 + 25);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.font = '17px "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+      ctx.fillText('最终分数: ' + score, W / 2, H / 2 + 65);
+    }
+  }
+
+  /* ---------- 主循环 ---------- */
+  function gameLoop(timestamp) {
+    if (lastTime === 0) lastTime = timestamp;
+    let dt = (timestamp - lastTime) / 1000;
+    if (dt > 0.12) dt = 0.12;
+    lastTime = timestamp;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(gameLoop);
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  canvas.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    mouseX = (e.clientX - r.left) * (W / r.width);
+  });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    mouseX = (e.touches[0].clientX - r.left) * (W / r.width);
+  }, { passive: false });
+
+  canvas.addEventListener('click', () => {
+    if (gameOver) init();
+  });
+
+  document.addEventListener('keydown', e => {
+    if ((e.code === 'Space' || e.code === 'KeyR') && gameOver) {
+      e.preventDefault();
+      init();
+    }
+  });
+
+  /* ---------- 响应式缩放 ---------- */
+  function resize() {
+    const maxW = Math.min(window.innerWidth * 0.95, W);
+    const maxH = Math.min(window.innerHeight * 0.92, H);
+    const scale = Math.min(maxW / W, maxH / H);
+    canvas.style.width  = (W * scale) + 'px';
+    canvas.style.height = (H * scale) + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- 启动 ---------- */
+  init();
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
